@@ -76,6 +76,20 @@ class NotificationWaiter(object):
 
         return self.notifications
 
+    def wait_for_change_type(self, change_type, timeout):
+        """
+        Waits up to `timeout` seconds for a notification with the given `change_type`.
+        """
+        deadline = time.time() + timeout
+        while not any(n['change_type'] == change_type for n in self.notifications):
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                break
+            self.event.wait(remaining)
+            self.event.clear()
+
+        return self.notifications
+
     def clear_notifications(self):
         logger.debug("Clearing notifications...")
         self.notifications = []
@@ -140,12 +154,6 @@ class TestPushedNotifications(Tester):
         waiters = [NotificationWaiter(self, node, ["TOPOLOGY_CHANGE"])
                    for node in list(self.cluster.nodes.values())]
 
-        # The first node sends NEW_NODE for the other 2 nodes during startup, in case they are
-        # late due to network delays let's block a bit longer
-        logger.debug("Waiting for unwanted notifications...")
-        waiters[0].wait_for_notifications(timeout=30, num_notifications=2)
-        waiters[0].clear_notifications()
-
         logger.debug("Issuing move command....")
         node1 = list(self.cluster.nodes.values())[0]
         node1.move("123")
@@ -153,17 +161,20 @@ class TestPushedNotifications(Tester):
         version = self.cluster.cassandra_version()
         for waiter in waiters:
             logger.debug("Waiting for notification from {}".format(waiter.address,))
-            notifications = waiter.wait_for_notifications(30.0)
             if version >= '4.0':
                 # CASSANDRA-15677 Post 4.0 we'll get the notifications. Check that they are for the right node.
-                assert 1 == len(notifications), notifications
-                notification = notifications[0]
+                notifications = waiter.wait_for_change_type("MOVED_NODE", 30.0)
+                # NEW_NODE is sent for a peer whose RPC_READY arrives after the listener is registered
+                topology_changes = [n for n in notifications if n["change_type"] != "NEW_NODE"]
+                assert 1 == len(topology_changes), notifications
+                notification = topology_changes[0]
                 change_type = notification["change_type"]
                 address, port = notification["address"]
                 assert "MOVED_NODE" == change_type
                 assert get_ip_from_node(node1) == address
                 assert get_port_from_node(node1) == port
             else:
+                notifications = waiter.wait_for_notifications(30.0)
                 assert 1 if waiter.node is node1 else 0 == len(notifications), notifications
 
 
