@@ -21,7 +21,7 @@ from ccmlib.common import validate_install_dir, is_win, get_version_from_build
 from netifaces import AF_INET
 from psutil import virtual_memory
 
-from dtest import running_in_docker, cleanup_docker_environment_before_test_execution
+from dtest import running_in_docker, cleanup_docker_environment_before_test_execution, Tester
 from dtest_config import DTestConfig
 from dtest_setup import DTestSetup
 from dtest_setup_overrides import DTestSetupOverrides
@@ -326,6 +326,13 @@ def pytest_runtest_makereport(item, call):
     rep = outcome.get_result()
     setattr(item, "rep_" + rep.when, rep)
     return rep
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item):
+    # flaky reruns a failed test on the same instance, so drop what the failed run set on it
+    if isinstance(item.instance, Tester):
+        item.instance.__dict__.clear()
 
 
 @pytest.fixture(scope='function', autouse=False)
