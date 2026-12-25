@@ -53,6 +53,9 @@ class TestLargeColumn(Tester):
         if cluster.version() >= '4.1':
             configuration['native_transport_max_request_data_in_flight'] = '64MiB'
             configuration['native_transport_max_request_data_in_flight_per_ip'] = '64MiB'
+        elif cluster.version() >= '4.0':
+            configuration['native_transport_max_concurrent_requests_in_bytes'] = 64 * 1024 * 1024
+            configuration['native_transport_max_concurrent_requests_in_bytes_per_ip'] = 64 * 1024 * 1024
         cluster.set_configuration_options(configuration)
 
         # Have Netty allocate memory on heap so it is clear if memory used for large columns is related to intracluster messaging
